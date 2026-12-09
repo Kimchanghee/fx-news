@@ -1,12 +1,15 @@
 ---
 import Base from '../../layouts/Base.astro';
 import Chg from '../../components/Chg.astro';
+import RangeChart from '../../components/RangeChart.astro';
+import WatchButton from '../../components/WatchButton.astro';
 import { getCollection } from 'astro:content';
 import site from '../../site.config';
 import { fitTitle, fitDesc } from '../../lib/seo';
 import { quoteDecimals } from '../../lib/calc.mjs';
 import { lineChart, downsample } from '../../lib/chart';
-import { fx, PAIRS, pairStats, isDirect, curName, fmtDate, num, fxAsOfDate, type Pair } from '../../lib/data';
+import { fx, PAIRS, pairStats, isDirect, curName, fmtDate, num, fxAsOfDate, minusDate, type Pair } from '../../lib/data';
+import { lastOnOrBefore } from '../../lib/calc.mjs';
 
 export function getStaticPaths() {
   return PAIRS.map((p) => ({ params: { pair: p.slug }, props: { p } }));
@@ -37,6 +40,25 @@ const eurB = p.base === 'EUR' ? 1 : fx.series[p.base][L]!;
 const eurQ = fx.series[p.quote][L]!;
 const related = PAIRS.filter((q) => q.slug !== p.slug && (q.base === p.base || q.quote === p.quote || q.base === p.quote || q.quote === p.base)).slice(0, 6);
 const guides = (await getCollection('guides', (g) => g.data.status === 'published' && (g.data.pages.includes(`fx/${p.slug}`) || g.data.pages.includes('fx/*'))));
+const m1Start = fx.dates.indexOf(s.m1.date);
+const chart1m = lineChart({
+  labels: fx.dates.slice(m1Start), values: s.series.slice(m1Start), decimals: d,
+  title: `${p.label} daily ECB reference rate, past month`,
+  desc: `Daily ${p.label} from ${fmtDate(s.m1.date)} (${num(s.m1.value, d)}) to ${fmtDate(s.latestDate)} (${num(s.latest, d)}).`,
+});
+const y5Start = Math.max(0, lastOnOrBefore(fx.dates, minusDate(fx.latestDate, 5)));
+const ds5 = downsample(fx.dates.slice(y5Start), s.series.slice(y5Start), 520);
+const chart5y = lineChart({
+  labels: ds5.labels, values: ds5.values, decimals: d,
+  title: `${p.label} ECB reference rate, past five years`,
+  desc: `${p.label} from ${num(s.y5.value, d)} on ${fmtDate(s.y5.date)} to ${num(s.latest, d)} on ${fmtDate(s.latestDate)}.`,
+});
+const panels = [
+  { key: '1M', label: '1M', svg: chart1m, caption: `Daily ECB reference fixings, ${fmtDate(s.m1.date)} – ${fmtDate(s.latestDate)}. Yellow dot: latest.` },
+  { key: '1Y', label: '1Y', svg: chart1, caption: `Daily ECB reference fixings, ${fmtDate(s.y1.date)} – ${fmtDate(s.latestDate)} (${s.range.n} fixings). Yellow dot: latest.` },
+  { key: '5Y', label: '5Y', svg: chart5y, caption: `ECB reference fixings, ${fmtDate(fx.dates[y5Start])} – ${fmtDate(s.latestDate)}, thinned to about every third fixing for drawing.` },
+  { key: 'All', label: 'Since 2016', svg: chartAll, caption: 'ECB reference fixings since January 2016, thinned to about every fifth fixing for drawing; the tables use every fixing.' },
+];
 const nick = p.nick ? ` (“${p.nick}”)` : '';
 const yrs = [...s.years].reverse();
 
@@ -77,10 +99,13 @@ const ld = [{
     <div><dt>Volatility, 1 yr</dt><dd class="num">{s.vol1y?.toFixed(1)}%<small>annualised; {s.avgVol !== null ? `full-year average since 2016: ${s.avgVol.toFixed(1)}%` : 'no full-year average yet'}</small></dd></div>
   </dl>
 
+  <WatchButton id={`fx:${p.slug}`} label={p.label} />
+  <p>Need an amount? <a href={`/tools/currency-converter/?from=${p.base}&to=${p.quote}`}>Convert {p.base} to {p.quote} at the {fmtDate(s.latestDate)} ECB rate</a> or <a href={`/tools/historical-converter/?from=${p.base}&to=${p.quote}`}>on a past date</a>.</p>
+
   <div class="page">
     <div>
-      <h2>The past twelve months</h2>
-      <figure><div class="chart-box" set:html={chart1} /><figcaption>Daily ECB reference fixings, {fmtDate(s.y1.date)} – {fmtDate(s.latestDate)} ({s.range.n} fixings). Yellow dot: latest.</figcaption></figure>
+      <h2>{p.label} history: past month, year, five years and since 2016</h2>
+      <RangeChart panels={panels} initial="1Y" name={`${p.label} history`} />
 
       <h2>What the record shows</h2>
       <ol class="notes">
@@ -120,9 +145,6 @@ const ld = [{
       </div>
       <p class="meta">Change = last fixing of the year against the last fixing of the previous year ({fx.dates[0].slice(0, 4)} has no prior close in this record). Vol. = annualised standard deviation of daily log changes within the year. {s.years[s.years.length - 1].year} runs to {fmtDate(s.latestDate)}.</p>
 
-      <h2>Since January 2016</h2>
-      <figure><div class="chart-box" set:html={chartAll} /><figcaption>ECB reference fixings, thinned to about every fifth fixing for drawing; the tables use every fixing.</figcaption></figure>
-
       <h2>Largest one-day moves since 2016</h2>
       <div class="scroll" tabindex="0" role="region" aria-label={`${p.label} largest daily moves`}>
         <table class="ledger">
@@ -142,7 +164,7 @@ const ld = [{
     </div>
     <aside class="rail" aria-label="Related">
       <h2>Convert</h2>
-      <ul><li><a href={`/tools/historical-converter/?from=${p.base}&to=${p.quote}`}>{p.base} → {p.quote} on a past date</a></li><li><a href="/tools/percent-change/">Percent change calculator</a></li></ul>
+      <ul><li><a href={`/tools/currency-converter/?from=${p.base}&to=${p.quote}`}>{p.base} → {p.quote} at the latest rate</a></li><li><a href={`/tools/historical-converter/?from=${p.base}&to=${p.quote}`}>{p.base} → {p.quote} on a past date</a></li><li><a href="/tools/percent-change/">Percent change calculator</a></li></ul>
       <h2>Related pairs</h2>
       <ul>{related.map((q) => <li><a href={`/fx/${q.slug}/`}>{q.label}</a></li>)}</ul>
       {guides.length > 0 && <><h2>Almanac</h2><ul>{guides.map((g) => <li><a href={`/guides/${g.id}/`}>{g.data.title}</a></li>)}</ul></>}

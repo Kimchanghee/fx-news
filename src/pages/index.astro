@@ -7,6 +7,7 @@ import { fitTitle, fitDesc } from '../lib/seo';
 import { quoteDecimals } from '../lib/calc.mjs';
 import {
   fx, cm, PAIRS, MAJORS, COMMODITIES, PITS, pairBySlug, pairStats, commodityStats, fmtDate, fmtMonth, fmtMonthLong, num, cmDecimals, fxAsOfDate,
+  fxDayMoves, pairFor, fxSnapshot, CURRENCY_CODES, curName,
 } from '../lib/data';
 
 const majors = MAJORS.map((s) => pairStats(pairBySlug(s)));
@@ -26,8 +27,18 @@ const cmUp = cmY1[0], cmDown = cmY1[cmY1.length - 1];
 const cmM1 = [...cms].sort((a, b) => Math.abs(b.m1.change ?? 0) - Math.abs(a.m1.change ?? 0))[0];
 const atHigh = cms.filter((c) => c.latest >= c.r60.hi);
 const nearHigh = cms.filter((c) => (c.pct ?? 0) >= 90).map((c) => c.c.short);
+// "What changed": largest moves between the last two ECB fixings, and the latest World Bank month
+const today = fxDayMoves(5);
+const cmMoves = [...cms].filter((c) => c.m1.change !== null).sort((a, b) => Math.abs(b.m1.change!) - Math.abs(a.m1.change!)).slice(0, 4);
+// My rates: everything a saved id can point to, from the same snapshot
+const myData = {
+  fx: Object.fromEntries(allPairs.map((s) => [s.pair.slug, { label: s.pair.label, v: num(s.latest, quoteDecimals(s.latest)), day: s.dayChange, y1: s.y1.change, date: fmtDate(s.latestDate) }])),
+  cm: Object.fromEntries(cms.map((c) => [c.c.slug, { label: c.c.name, v: `${num(c.latest, cmDecimals(c.latest))} ${c.unit}`, m1: c.m1.change, y1: c.y1.change, date: fmtMonth(c.latestMonth) }])),
+};
+const snap = fxSnapshot();
 const guides = (await getCollection('guides', (g) => g.data.status === 'published')).sort((a, b) => +b.data.updated - +a.data.updated);
 const tools = [
+  { href: '/tools/currency-converter/', name: 'Currency converter', text: `Convert between 25 currencies at the ECB reference rate of ${fmtDate(fx.latestDate)}, with changes since the previous fixing, a month and a year ago.` },
   { href: '/tools/historical-converter/', name: 'Historical currency converter', text: 'Convert any amount between 25 currencies at the ECB reference rate for a past date since January 2016.' },
   { href: '/tools/percent-change/', name: 'Percent change calculator', text: 'Percentage change, log return and annualised rate between two prices or two fixing dates.' },
 ];
@@ -55,6 +66,45 @@ const ld = [{
   <p id="answer" class="lede">
     On {fmtDate(eurusd.latestDate)} the European Central Bank fixed the euro at {num(eurusd.latest, 4)} US dollars, {Math.abs(eurusd.y1.change ?? 0).toFixed(1)}% {(eurusd.y1.change ?? 0) >= 0 ? 'above' : 'below'} a year earlier. In World Bank data for {fmtMonthLong(brent.latestMonth)}, Brent crude averaged ${num(brent.latest, 2)} a barrel and gold ${num(gold.latest, 0)} a troy ounce. These are official reference figures, not dealing quotes.
   </p>
+
+  <section class="today" aria-label="What changed">
+    <div>
+      <h2>What changed at the latest fixing</h2>
+      <p class="meta">Euro reference rates, {fmtDate(today.prevDate)} → {fmtDate(today.date)}. Largest moves of {today.all.length} currencies; units per 1 euro, so a rise means the currency weakened against the euro.</p>
+      <ul>
+        {today.rows.map((r) => { const pg = pairFor(r.code); return (
+          <li><span>{pg ? <a href={`/fx/${pg.slug}/`}>EUR/{r.code}</a> : <>EUR/{r.code}</>}<small>{r.name}: {num(r.prev, quoteDecimals(r.prev))} → {num(r.latest, quoteDecimals(r.latest))}</small></span><Chg tag="span" v={r.pct} d={2} /></li>
+        ); })}
+      </ul>
+    </div>
+    <div>
+      <h2>Latest commodity month</h2>
+      <p class="meta">World Bank monthly averages, {fmtMonth(cm.months[cm.months.length - 2])} → {fmtMonth(cm.latestMonth)} ({cm.workbookNote.replace('Updated on', 'updated')}). Largest month-on-month changes, with gold and Brent always shown below.</p>
+      <ul>
+        {[...cmMoves, ...[gold, brent].filter((x) => !cmMoves.includes(x))].map((c) => (
+          <li><span><a href={`/commodities/${c.c.slug}/`}>{c.c.name}</a><small>{num(c.m1.value, cmDecimals(c.latest))} → {num(c.latest, cmDecimals(c.latest))} {c.unit} · y/y {c.y1.change === null ? '—' : `${c.y1.change >= 0 ? '+' : '−'}${Math.abs(c.y1.change).toFixed(1)}%`}</small></span><Chg tag="span" v={c.m1.change} /></li>
+        ))}
+      </ul>
+    </div>
+  </section>
+
+  <form class="qc" id="qc" novalidate>
+    <h2>Quick converter</h2>
+    <div class="fields">
+      <div><label for="qa">Amount</label><input id="qa" inputmode="decimal" autocomplete="off" value="1000" /></div>
+      <div><label for="qf">From</label><select id="qf">{CURRENCY_CODES.map((c) => <option value={c} selected={c === 'USD'}>{c} · {curName(c)}</option>)}</select></div>
+      <div><label for="qt">To</label><select id="qt">{CURRENCY_CODES.map((c) => <option value={c} selected={c === 'EUR'}>{c} · {curName(c)}</option>)}</select></div>
+    </div>
+    <p class="res" id="qr" aria-live="polite">{num(1000 * (1 / fx.series.USD[fx.series.USD.length - 1]!), 2)} EUR</p>
+    <p class="meta">ECB reference rate, {fmtDate(fx.latestDate)}, not a trading quote. <a href="/tools/currency-converter/" id="qlink">Full converter with history</a> · <a href="/tools/historical-converter/">past dates</a></p>
+  </form>
+  <script type="application/json" id="snap" set:html={JSON.stringify({ r: snap.r.latest })} />
+
+  <section class="my" id="my-rates" aria-labelledby="my-h">
+    <h2 id="my-h">My rates</h2>
+    <div id="my-out"><p class="state">Open any currency pair or commodity page and press “Add to My rates”. Your list is kept in this browser only and shown here on your next visit.</p></div>
+  </section>
+  <script type="application/json" id="mydata" set:html={JSON.stringify(myData)} />
 
   <div class="boards">
     <section class="board" aria-labelledby="fx-board">
@@ -136,3 +186,46 @@ const ld = [{
   </ul>
   <p><a href="/guides/">All {guides.length} almanac guides</a></p>
 </Base>
+
+<script>
+  import { convert } from '../lib/calc.mjs';
+  // quick converter (latest ECB rates embedded at build time)
+  const R = (JSON.parse(document.getElementById('snap')!.textContent!) as { r: Record<string, number | null> }).r;
+  const qa = document.getElementById('qa') as HTMLInputElement, qf = document.getElementById('qf') as HTMLSelectElement, qt = document.getElementById('qt') as HTMLSelectElement;
+  const qr = document.getElementById('qr')!, ql = document.getElementById('qlink') as HTMLAnchorElement;
+  const er = (c: string) => (c === 'EUR' ? 1 : R[c] ?? null);
+  const qc = () => {
+    const a = Number(qa.value.replace(/[,\s]/g, ''));
+    const v = Number.isFinite(a) && a >= 0 && a <= 1e12 ? convert(a, er(qf.value), er(qt.value)) : null;
+    qr.textContent = v === null ? 'Enter an amount between 0 and 1,000,000,000,000' : `${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${qt.value}`;
+    ql.href = `/tools/currency-converter/?${new URLSearchParams({ amount: String(a || 0), from: qf.value, to: qt.value })}`;
+  };
+  for (const el of [qa, qf, qt]) el.addEventListener('input', qc);
+  document.getElementById('qc')!.addEventListener('submit', (e) => { e.preventDefault(); qc(); });
+  qc();
+
+  // My rates (ids saved by the "Add to My rates" buttons; localStorage only)
+  type Row = { label: string; v: string; day?: number | null; m1?: number | null; y1: number | null; date: string };
+  const M = JSON.parse(document.getElementById('mydata')!.textContent!) as { fx: Record<string, Row>; cm: Record<string, Row> };
+  const out = document.getElementById('my-out')!;
+  const empty = out.innerHTML;
+  const KEY = 'fca-watch';
+  const read = (): string[] => { try { const v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } };
+  const pc = (v: number | null | undefined, d = 1) => v === null || v === undefined ? '<span class="flat">—</span>' : `<span class="${v > 0.0001 ? 'up' : v < -0.0001 ? 'down' : 'flat'}">${v > 0.0001 ? '▲ +' : v < -0.0001 ? '▼ −' : ''}${Math.abs(v).toFixed(d)}%</span>`;
+  function paint() {
+    const ids = read().filter((id) => { const [k, s] = id.split(':'); return (k === 'fx' && M.fx[s]) || (k === 'cm' && M.cm[s]); });
+    if (!ids.length) return;
+    const rows = ids.map((id) => {
+      const [k, s] = id.split(':'); const r = (k === 'fx' ? M.fx : M.cm)[s];
+      const href = k === 'fx' ? `/fx/${s}/` : `/commodities/${s}/`;
+      return `<tr><th scope="row"><a href="${href}">${r.label}</a><small>${k === 'fx' ? 'ECB fixing' : 'World Bank month'} ${r.date} · <button type="button" class="rm" data-id="${id}" aria-label="Remove ${r.label}">Remove</button></small></th><td class="px">${r.v}</td><td>${k === 'fx' ? pc(r.day, 2) : pc(r.m1)}</td><td>${pc(r.y1)}</td></tr>`;
+    }).join('');
+    out.innerHTML = `<div class="scroll" tabindex="0" role="region" aria-label="My rates"><table class="q"><thead><tr><th scope="col">Saved</th><th scope="col">Latest</th><th scope="col">Last change</th><th scope="col">1 yr</th></tr></thead><tbody>${rows}</tbody></table></div><p class="meta">Last change = since the previous ECB fixing for currencies, since the previous month for commodities. Saved in this browser only.</p>`;
+  }
+  out.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.rm'); if (!b) return;
+    try { localStorage.setItem(KEY, JSON.stringify(read().filter((x) => x !== b.dataset.id))); } catch { /* blocked */ }
+    if (!read().length) out.innerHTML = empty; else paint();
+  });
+  paint();
+</script>

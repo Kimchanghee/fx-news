@@ -1,0 +1,29 @@
+---
+// One figure, several pre-drawn windows (1M / 1Y / 5Y ...). All SVGs are built from the committed snapshot at build time;
+// the buttons only show one and hide the others. Without JavaScript the default window stays visible.
+interface Panel { key: string; label: string; svg: string; caption: string }
+interface Props { panels: Panel[]; initial: string; name: string }
+const { panels, initial, name } = Astro.props;
+---
+<figure class="rc" data-rc>
+  <div class="rc-tabs" role="group" aria-label={`${name}: chart period`}>
+    {panels.map((p) => <button type="button" class="rc-b" data-k={p.key} aria-pressed={p.key === initial ? 'true' : 'false'}>{p.label}</button>)}
+  </div>
+  {panels.map((p) => (
+    <div class="rc-p" data-k={p.key} hidden={p.key !== initial}>
+      <div class="chart-box" set:html={p.svg} />
+      <figcaption>{p.caption}</figcaption>
+    </div>
+  ))}
+</figure>
+<script>
+  document.querySelectorAll<HTMLElement>('[data-rc]').forEach((fig) => {
+    fig.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.rc-b');
+      if (!b) return;
+      const k = b.dataset.k;
+      fig.querySelectorAll<HTMLButtonElement>('.rc-b').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.k === k)));
+      fig.querySelectorAll<HTMLElement>('.rc-p').forEach((p) => { p.hidden = p.dataset.k !== k; });
+    });
+  });
+</script>

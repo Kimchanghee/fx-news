@@ -206,3 +206,32 @@ export const pairBySlug = (s: string) => PAIRS.find((p) => p.slug === s)!;
 export const commodityBySlug = (s: string) => COMMODITIES.find((c) => c.slug === s)!;
 /** Decimal places for a commodity price of magnitude v. */
 export const cmDecimals = (v: number) => (v >= 1000 ? 0 : v >= 100 ? 1 : 2);
+
+// ---------------- 2026-12-09: "what changed", converter snapshot, My rates ----------------
+/** Currencies whose euro rate moved most between the last two ECB fixings (units per 1 EUR). */
+export function fxDayMoves(n = 5) {
+  const L = fx.dates.length - 1;
+  const rows = Object.keys(fx.series).map((c) => {
+    const a = fx.series[c][L - 1], b = fx.series[c][L];
+    return { code: c, name: curName(c), prev: a, latest: b, pct: pctChange(a, b) };
+  }).filter((r) => r.pct !== null && r.latest !== null) as { code: string; name: string; prev: number; latest: number; pct: number }[];
+  return { date: fx.dates[L], prevDate: fx.dates[L - 1], rows: rows.sort((x, y) => Math.abs(y.pct) - Math.abs(x.pct)).slice(0, n), all: rows };
+}
+/** Pair page for a currency code against EUR or USD, if one exists. */
+export function pairFor(code: string) {
+  return PAIRS.find((p) => (p.base === 'EUR' && p.quote === code) || (p.base === code && p.quote === 'EUR'))
+    ?? PAIRS.find((p) => (p.base === 'USD' && p.quote === code) || (p.base === code && p.quote === 'USD'));
+}
+/** Latest, previous, ~1 month and ~1 year ago euro rates for every currency (for browser tools). */
+export function fxSnapshot() {
+  const D = fx.dates, L = D.length - 1;
+  const m1 = Math.max(0, lastOnOrBefore(D, minusDate(D[L], 0, 1)));
+  const y1 = Math.max(0, lastOnOrBefore(D, minusDate(D[L], 1)));
+  const pick = (i: number) => Object.fromEntries(Object.keys(fx.series).map((c) => [c, fx.series[c][i]]));
+  return {
+    names: Object.fromEntries(CURRENCY_CODES.map((c) => [c, curName(c)])),
+    pages: Object.fromEntries(PAIRS.map((p) => [p.base + p.quote, p.slug])),
+    d: { latest: D[L], prev: D[L - 1], m1: D[m1], y1: D[y1] },
+    r: { latest: pick(L), prev: pick(L - 1), m1: pick(m1), y1: pick(y1) },
+  };
+}

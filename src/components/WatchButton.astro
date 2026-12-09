@@ -1,0 +1,25 @@
+---
+// "Add to My rates": keeps a list of ids in this browser only (localStorage key fca-watch). Nothing is sent anywhere.
+interface Props { id: string; label: string }
+const { id, label } = Astro.props;
+---
+<p class="watch"><button type="button" class="watch-b" data-watch={id} aria-pressed="false" hidden>Add {label} to My rates</button>
+<span class="meta watch-n" hidden>Saved in this browser only. <a href="/#my-rates">See My rates</a>.</span></p>
+<script>
+  const KEY = 'fca-watch';
+  const read = (): string[] => { try { const v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 60) : []; } catch { return []; } };
+  const write = (v: string[]) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* storage blocked */ } };
+  document.querySelectorAll<HTMLButtonElement>('.watch-b').forEach((b) => {
+    const id = b.dataset.watch!;
+    const base = b.textContent!.replace(/^Add /, '').replace(/ to My rates$/, '');
+    const note = b.parentElement!.querySelector<HTMLElement>('.watch-n')!;
+    const paint = () => { const on = read().includes(id); b.setAttribute('aria-pressed', String(on)); b.textContent = on ? `✓ ${base} is in My rates` : `Add ${base} to My rates`; note.hidden = !on; };
+    b.hidden = false; paint();
+    b.addEventListener('click', () => {
+      const cur = read();
+      write(cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
+      paint();
+      (window as any).gtag?.('event', 'watch_toggle', { item: id });
+    });
+  });
+</script>

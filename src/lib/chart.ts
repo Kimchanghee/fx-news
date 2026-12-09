@@ -79,6 +79,16 @@ export function lineChart(o: ChartOpts): string {
       }
     });
   }
+  // short daily window (about a month): day ticks
+  if (o.labels.length <= 70 && /^\d{4}-\d{2}-\d{2}$/.test(o.labels[0] ?? '')) {
+    xt.length = 0;
+    const every = Math.max(1, Math.ceil(o.labels.length / 6));
+    o.labels.forEach((l, i) => {
+      if (i % every !== 0 || i === 0) return;
+      const lab = new Date(l + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+      xt.push(`<line x1="${x(i).toFixed(1)}" x2="${x(i).toFixed(1)}" y1="${H - pb}" y2="${H - pb + 5}" class="a"/><text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="t">${lab}</text>`);
+    });
+  }
   let li = n - 1; while (li > 0 && (o.values[li] === null)) li--;
   const lv = o.values[li]!;
   const id = `c${++uid}`;

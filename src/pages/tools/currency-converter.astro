@@ -1,0 +1,195 @@
+---
+import Base from '../../layouts/Base.astro';
+import Chg from '../../components/Chg.astro';
+import site from '../../site.config';
+import { fitTitle, fitDesc, grow } from '../../lib/seo';
+import { convert, crossRate, quoteDecimals, pctChange } from '../../lib/calc.mjs';
+import { fx, CURRENCY_CODES, curName, fmtDate, num, fxSnapshot, pairFor } from '../../lib/data';
+
+const snap = fxSnapshot();
+const L = fx.dates.length - 1;
+const eur = (c: string, i = L) => (c === 'EUR' ? 1 : fx.series[c][i]);
+const exAmt = 1000;
+const ex = convert(exAmt, eur('USD'), eur('EUR'))!;
+const exRate = crossRate(eur('USD'), eur('EUR'))!;
+const rows = CURRENCY_CODES.filter((c) => c !== 'EUR').map((c) => ({
+  code: c, name: curName(c), perEur: eur(c), perUsd: crossRate(eur('USD'), eur(c)), day: pctChange(eur(c, L - 1), eur(c)), page: pairFor(c),
+}));
+const dateTxt = fmtDate(fx.latestDate);
+
+const title = fitTitle([
+  'Currency Converter: Latest ECB Reference Rates, 25 Currencies',
+  'Currency Converter Using the Latest ECB Reference Rates',
+]);
+const description = fitDesc(grow([
+  `Convert an amount between 25 currencies at the ECB reference rate of ${dateTxt}, see the change since the previous fixing, a month and a year ago, and history charts.`,
+  `Convert between 25 currencies at the ECB reference rate of ${dateTxt}, with the change since the previous fixing, one month and one year, plus history charts.`,
+], [' Free.']));
+const path = '/tools/currency-converter/';
+const ld = [{
+  '@context': 'https://schema.org', '@type': 'WebApplication', name: 'Currency converter (latest ECB reference rates)', url: site.url + path,
+  applicationCategory: 'FinanceApplication', operatingSystem: 'Any', isAccessibleForFree: true,
+  description: `Converts amounts between 25 currencies at the ECB euro reference rates of ${fx.latestDate}; cross rates are derived from two euro rates.`,
+  publisher: { '@id': `${site.url}/#org` },
+}];
+---
+<Base title={title} description={description} path={path} og="tool-converter" ld={ld} nav="tools"
+  crumbs={[{ name: 'Board', href: '/' }, { name: 'Tools', href: '/tools/' }, { name: 'Currency converter', href: path }]}>
+  <div class="kicker">Tool · ECB reference rate, {dateTxt}</div>
+  <h1>How much is an amount worth in another currency at today's ECB rate?</h1>
+  <p id="answer" class="lede">
+    At the ECB reference fixing of {dateTxt}, {num(exAmt, 0)} US dollars were {num(ex, 2)} euros (1 USD = {num(exRate, quoteDecimals(exRate))} EUR). Pick any two of 25 currencies below. These are official reference rates, not the rate a bank, card or money-transfer service will give you.
+  </p>
+
+  <form class="tool" id="cc" novalidate>
+    <div class="fields">
+      <div><label for="amt">Amount</label><input id="amt" name="amount" inputmode="decimal" autocomplete="off" value="1000" required /></div>
+      <div><label for="from">From</label><select id="from" name="from">{CURRENCY_CODES.map((c) => <option value={c} selected={c === 'USD'}>{c} · {curName(c)}</option>)}</select></div>
+      <div><label for="to">To</label><select id="to" name="to">{CURRENCY_CODES.map((c) => <option value={c} selected={c === 'EUR'}>{c} · {curName(c)}</option>)}</select></div>
+      <div class="swap"><button type="button" id="swap" aria-label="Swap the two currencies">⇄ Swap</button></div>
+    </div>
+    <p style="margin-top:1rem"><button type="submit">Convert</button></p>
+    <p class="err" id="err" role="alert"></p>
+    <div class="out" id="out" aria-live="polite">
+      <p class="state">ECB reference rate, {dateTxt}, not a trading quote</p>
+      <p class="res">{num(ex, 2)} EUR</p>
+      <p>{num(exAmt, 0)} USD at 1 USD = {num(exRate, quoteDecimals(exRate))} EUR (1 EUR = {num(1 / exRate, quoteDecimals(1 / exRate))} USD).</p>
+    </div>
+  </form>
+  <script type="application/json" id="snap" set:html={JSON.stringify(snap)} />
+
+  <h2>History of the pair you chose</h2>
+  <div class="rc" id="hist">
+    <div class="rc-tabs" role="group" aria-label="History period">
+      <button type="button" class="rc-b" data-p="1M" aria-pressed="false">1M</button>
+      <button type="button" class="rc-b" data-p="1Y" aria-pressed="false">1Y</button>
+      <button type="button" class="rc-b" data-p="5Y" aria-pressed="false">5Y</button>
+    </div>
+    <div class="hist-out" id="hist-out" aria-live="polite"><p class="state">Choose a period to draw the daily ECB fixings for the selected pair (loads about 0.5 MB of ECB data once).</p></div>
+  </div>
+
+  <h2>Every currency at the {dateTxt} fixing</h2>
+  <div class="scroll" tabindex="0" role="region" aria-label="All currencies at the latest fixing">
+    <table class="ledger">
+      <caption class="sr">Units of each currency per 1 euro and per 1 US dollar at the latest ECB fixing, and the change in the euro rate since the previous fixing</caption>
+      <thead><tr><th scope="col">Currency</th><th scope="col">Per 1 EUR</th><th scope="col">Per 1 USD</th><th scope="col">vs EUR, day</th></tr></thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr>
+            <th scope="row">{r.page ? <a href={`/fx/${r.page.slug}/`}>{r.code}</a> : r.code} <small>{r.name}</small></th>
+            <td>{num(r.perEur, quoteDecimals(r.perEur ?? 1))}</td>
+            <td>{r.code === 'USD' ? '1' : num(r.perUsd, quoteDecimals(r.perUsd ?? 1))}</td>
+            <Chg v={r.day} d={2} />
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p class="meta">Day = change in units per euro between the ECB fixings of {fmtDate(fx.dates[L - 1])} and {dateTxt}; a rise means the currency weakened against the euro. Linked codes have a full history page.</p>
+
+  <h2>Before you send money abroad</h2>
+  <ol class="notes">
+    <li>The ECB fixes these rates once a day, around 14:10 CET on TARGET business days, for information only. Nobody deals at them.</li>
+    <li>A transfer service or card usually applies its own rate plus a margin and fees. Comparing its rate with the reference rate above shows how far apart they are; see <a href="/guides/how-to-calculate-a-cross-rate/">how to calculate a cross rate</a>.</li>
+    <li>For an amount on a past date (an invoice, a tax record) use the <a href="/tools/historical-converter/">historical converter</a>, and check which official rate your authority requires: <a href="/guides/which-exchange-rate-to-use-for-past-transactions/">which exchange rate to use for past transactions</a>.</li>
+  </ol>
+  <p class="meta">Data: <a href={fx.sourceUrl}>ECB euro foreign exchange reference rates</a>, snapshot retrieved {fmtDate(fx.asOf)}. Conversions between two non-euro currencies use the cross of their euro rates. Nothing you type is stored or sent.</p>
+</Base>
+
+<script>
+  import { convert, crossRate, quoteDecimals, pctChange } from '../../lib/calc.mjs';
+  type Snap = { names: Record<string, string>; pages: Record<string, string>; d: Record<'latest' | 'prev' | 'm1' | 'y1', string>; r: Record<'latest' | 'prev' | 'm1' | 'y1', Record<string, number | null>> };
+  type Hist = { latestDate: string; dates: string[]; rates: Record<string, (number | null)[]> };
+  let hist: Hist | null = null, cur: string | null = null;
+  const S = JSON.parse(document.getElementById('snap')!.textContent!) as Snap;
+  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const form = $<HTMLFormElement>('cc'), out = $('out'), err = $('err');
+  const amtEl = $<HTMLInputElement>('amt'), fromEl = $<HTMLSelectElement>('from'), toEl = $<HTMLSelectElement>('to');
+  const fmt = (v: number, d: number) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const day = (iso: string) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  const rate = (k: keyof Snap['r'], c: string) => (c === 'EUR' ? 1 : S.r[k][c] ?? null);
+  const q = new URLSearchParams(location.search);
+  for (const [k, el] of [['from', fromEl], ['to', toEl]] as const) { const v = q.get(k); if (v && [...el.options].some((o) => o.value === v)) el.value = v; }
+  if (q.get('amount')) amtEl.value = q.get('amount')!;
+  const chg = (k: 'prev' | 'm1' | 'y1', from: string, to: string, now: number) => {
+    const then = crossRate(rate(k, from), rate(k, to));
+    const p = pctChange(then, now);
+    if (p === null || then === null) return '';
+    return `<li>Since ${day(S.d[k])} (1 ${from} = ${fmt(then, quoteDecimals(then))} ${to}): <span class="${p > 0.0001 ? 'up' : p < -0.0001 ? 'down' : 'flat'}">${p > 0 ? '▲ +' : p < 0 ? '▼ −' : ''}${Math.abs(p).toFixed(2)}%</span></li>`;
+  };
+  function run(e?: Event) {
+    e?.preventDefault();
+    err.textContent = '';
+    amtEl.removeAttribute('aria-invalid');
+    const amount = Number(amtEl.value.replace(/[,\s]/g, ''));
+    if (!amtEl.value.trim() || !Number.isFinite(amount) || amount < 0 || amount > 1e12) {
+      amtEl.setAttribute('aria-invalid', 'true'); err.textContent = 'Enter an amount between 0 and 1,000,000,000,000.'; amtEl.focus(); return;
+    }
+    const from = fromEl.value, to = toEl.value;
+    const r = crossRate(rate('latest', from), rate('latest', to));
+    const res = convert(amount, rate('latest', from), rate('latest', to));
+    if (r === null || res === null) { out.innerHTML = '<p class="state">No ECB rate is available for that pair at the latest fixing.</p>'; return; }
+    const page = S.pages[from + to] || S.pages[to + from];
+    out.innerHTML = `<p class="state">ECB reference rate, ${day(S.d.latest)}, not a trading quote</p><p class="res">${fmt(res, 2)} ${to}</p>
+      <p>${esc(fmt(amount, 2))} ${from} at 1 ${from} = ${fmt(r, quoteDecimals(r))} ${to} (1 ${to} = ${fmt(1 / r, quoteDecimals(1 / r))} ${from}).</p>
+      ${from === to ? '' : `<ul class="sources">${chg('prev', from, to, r)}${chg('m1', from, to, r)}${chg('y1', from, to, r)}</ul>`}
+      ${page ? `<p><a href="/fx/${page}/">Full history, ranges and volatility for this pair</a></p>` : ''}`;
+    const u = new URL(location.href);
+    u.search = new URLSearchParams({ amount: String(amount), from, to }).toString();
+    history.replaceState(null, '', u);
+    if (cur) draw(cur);
+    (window as any).gtag?.('event', 'tool_used', { tool: 'currency_converter', pair: `${from}${to}` });
+  }
+  form.addEventListener('submit', run);
+  $('swap').addEventListener('click', () => { const a = fromEl.value; fromEl.value = toEl.value; toEl.value = a; run(); });
+  if (q.has('from') || q.has('to')) run();
+
+  // ---- history chart drawn in the browser from /data/fx-history.json (the same ECB snapshot) ----
+  const hout = $('hist-out');
+  async function load() {
+    if (hist) return hist;
+    hout.innerHTML = '<p class="state">Loading ECB rate history…</p>';
+    const r = await fetch('/data/fx-history.json');
+    if (!r.ok) throw new Error('history');
+    return (hist = (await r.json()) as Hist);
+  }
+  function svg(labels: string[], vals: (number | null)[], from: string, to: string) {
+    const W = 880, H = 300, pl = 64, pr = 18, pt = 16, pb = 30;
+    const v = vals.filter((x): x is number => x !== null);
+    if (v.length < 2) return '<p class="unavail">Chart unavailable: fewer than two fixings in this window.</p>';
+    let mn = Math.min(...v), mx = Math.max(...v); if (mn === mx) { mn *= 0.99; mx *= 1.01; }
+    const pad = (mx - mn) * 0.06; mn -= pad; mx += pad;
+    const n = vals.length, x = (i: number) => pl + (i / (n - 1)) * (W - pl - pr), y = (t: number) => pt + (1 - (t - mn) / (mx - mn)) * (H - pt - pb);
+    const dd = quoteDecimals(v[v.length - 1]);
+    let path = '', pen = false;
+    vals.forEach((t, i) => { if (t === null) { pen = false; return; } path += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(t).toFixed(1)}`; pen = true; });
+    let g = '';
+    for (let k = 0; k <= 4; k++) { const t = mn + ((mx - mn) * k) / 4, gy = y(t).toFixed(1); g += `<line x1="${pl}" x2="${W - pr}" y1="${gy}" y2="${gy}" class="g"/><text x="${pl - 8}" y="${gy}" dy="4" text-anchor="end" class="t">${fmt(t, Math.min(dd, 4))}</text>`; }
+    let xt = '';
+    for (let k = 1; k <= 4; k++) { const i = Math.round(((n - 1) * k) / 5); const l = new Date(labels[i] + 'T00:00:00Z').toLocaleDateString('en-GB', n > 400 ? { month: 'short', year: 'numeric', timeZone: 'UTC' } : { day: 'numeric', month: 'short', timeZone: 'UTC' }); xt += `<text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="t">${l}</text>`; }
+    let li = n - 1; while (li > 0 && vals[li] === null) li--;
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${from}/${to} daily ECB reference rate, ${day(labels[0])} to ${day(labels[n - 1])}">${g}<line x1="${pl}" x2="${W - pr}" y1="${H - pb}" y2="${H - pb}" class="a"/>${xt}<path d="${path}" class="ln" vector-effect="non-scaling-stroke"/><circle cx="${x(li).toFixed(1)}" cy="${y(vals[li]!).toFixed(1)}" r="4.5" class="pt"/></svg>`;
+  }
+  async function draw(p: string) {
+    cur = p;
+    document.querySelectorAll<HTMLButtonElement>('#hist .rc-b').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.p === p)));
+    let h: Hist;
+    try { h = await load(); } catch { hout.innerHTML = '<p class="state">The rate history could not be loaded. Check your connection and try again.</p>'; return; }
+    const from = fromEl.value, to = toEl.value;
+    if (from === to) { hout.innerHTML = '<p class="state">Choose two different currencies.</p>'; return; }
+    const L = h.dates.length - 1, end = h.dates[L];
+    const [Y, M, D] = end.split('-').map(Number);
+    const start = new Date(Date.UTC(Y - (p === '5Y' ? 5 : p === '1Y' ? 1 : 0), M - 1 - (p === '1M' ? 1 : 0), D)).toISOString().slice(0, 10);
+    let i0 = h.dates.findIndex((d) => d >= start); if (i0 < 0) i0 = 0;
+    const er = (c: string, i: number) => (c === 'EUR' ? 1 : h.rates[c]?.[i] ?? null);
+    const step = Math.max(1, Math.ceil((L - i0 + 1) / 520));
+    const labels: string[] = [], vals: (number | null)[] = [];
+    for (let i = i0; i <= L; i += step) { labels.push(h.dates[i]); vals.push(crossRate(er(from, i), er(to, i))); }
+    if (labels[labels.length - 1] !== end) { labels.push(end); vals.push(crossRate(er(from, L), er(to, L))); }
+    const v = vals.filter((t): t is number => t !== null);
+    const hi = Math.max(...v), lo = Math.min(...v), d = quoteDecimals(v[v.length - 1]);
+    hout.innerHTML = `<div class="chart-box">${svg(labels, vals, from, to)}</div><p class="meta">${from}/${to}: units of ${to} per 1 ${from}, ECB reference fixings ${day(labels[0])} – ${day(end)}${step > 1 ? ' (thinned for drawing)' : ''}. High ${fmt(hi, d)}, low ${fmt(lo, d)}. Yellow dot: latest.</p>`;
+  }
+  document.querySelectorAll<HTMLButtonElement>('#hist .rc-b').forEach((b) => b.addEventListener('click', () => draw(b.dataset.p!)));
+</script>

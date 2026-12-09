@@ -22,6 +22,7 @@ export async function routes(): Promise<Route[]> {
     { path: '/commodities/', lastmod: cmUpdated, group: 'Commodities' },
     ...COMMODITIES.map((c) => ({ path: `/commodities/${c.slug}/`, lastmod: cmUpdated, title: `${c.name} monthly price history`, group: 'Commodities' })),
     { path: '/tools/', lastmod: STATIC_UPDATED, group: 'Tools' },
+    { path: '/tools/currency-converter/', lastmod: fx.latestDate, title: 'Currency converter (latest ECB reference rates)', group: 'Tools' },
     { path: '/tools/historical-converter/', lastmod: fx.latestDate, title: 'Historical currency converter (ECB rates)', group: 'Tools' },
     { path: '/tools/percent-change/', lastmod: max(STATIC_UPDATED, cmUpdated), title: 'Percent change calculator', group: 'Tools' },
     { path: '/guides/', lastmod: latestGuide, group: 'Guides' },
