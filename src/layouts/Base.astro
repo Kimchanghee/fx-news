@@ -72,6 +72,9 @@ const consentGranted = { ad_storage: 'granted', ad_user_data: 'granted', ad_pers
     </>
   )}
   {lds.map((j) => <script type="application/ld+json" set:html={JSON.stringify(j)} />)}
+  {/* AdSense(Withchcompany): 소유확인 메타 + 로더. 2026-12-14 전 수익형 사이트 코드 통일. */}
+  <meta name="google-adsense-account" content="ca-pub-4490818204529253" />
+  <script is:inline async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4490818204529253" crossorigin="anonymous"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
